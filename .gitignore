@@ -1,6 +1,6 @@
 data/
 .env
-.env.local
+.env.example
 node_modules/
 dist/
 coverage/
@@ -10,3 +10,4 @@ Destila_FullStack_Takehome*/
 submission/05_ai_transcripts/*
 !submission/05_ai_transcripts/README.txt
 submission/
+
