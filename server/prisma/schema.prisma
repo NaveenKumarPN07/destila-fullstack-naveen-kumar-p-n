@@ -1,0 +1,231 @@
+// PostgreSQL schema. Dates that are calendar dates use @db.Date (IST calendar semantics); source timestamps are stored
+// as instants with the +05:30 offset applied at import. Money/quantities are Decimal. Nullable where the source is empty.
+// No uniqueness is imposed where the data contradicts it (production_actuals, bom lines, quality_checks).
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Customer {
+  customerId String       @id @map("customer_id")
+  name       String
+  segment    String
+  salesOrders SalesOrder[]
+  @@map("customers")
+}
+model Vendor {
+  vendorId String          @id @map("vendor_id")
+  name     String
+  country  String
+  lane     String
+  purchaseOrders PurchaseOrder[]
+  @@map("vendors")
+}
+model Person {
+  personId   String @id @map("person_id")
+  name       String
+  department String
+  role       String
+  salesOrders    SalesOrder[]    @relation("Salesperson")
+  purchaseOrders PurchaseOrder[] @relation("Buyer")
+  qualityChecks  QualityCheck[]  @relation("Inspector")
+  @@map("people")
+}
+model Product {
+  productCode String @id @map("product_code")
+  name        String
+  type        String
+  category    String
+  uom         String
+  salesOrderLines SalesOrderLine[]
+  plans           ProductionPlan[]
+  actuals         ProductionActual[]
+  bomAsFg         Bom[]  @relation("BomFg")
+  bomAsRm         Bom[]  @relation("BomRm")
+  poLines         PurchaseOrderLine[]
+  snapshots       InventorySnapshot[]
+  @@map("products")
+}
+model SalesOrder {
+  soId          String   @id @map("so_id")
+  customerId    String   @map("customer_id")
+  createdAt     DateTime @map("created_at")
+  dueDate       DateTime @map("due_date") @db.Date
+  salespersonId String   @map("salesperson_id")
+  status        String
+  customer      Customer @relation(fields: [customerId], references: [customerId])
+  salesperson   Person   @relation("Salesperson", fields: [salespersonId], references: [personId])
+  lines         SalesOrderLine[]
+  plans         ProductionPlan[]
+  actuals       ProductionActual[]
+  purchaseOrders PurchaseOrder[]
+  snapshots     InventorySnapshot[]
+  @@map("sales_orders")
+}
+model SalesOrderLine {
+  soLineId  String   @id @map("so_line_id")
+  soId      String   @map("so_id")
+  fgCode    String   @map("fg_code")
+  qty       Decimal  @db.Decimal(14, 3)
+  unitPrice Decimal? @map("unit_price") @db.Decimal(14, 2)
+  salesOrder SalesOrder @relation(fields: [soId], references: [soId])
+  product    Product    @relation(fields: [fgCode], references: [productCode])
+  @@index([soId, fgCode])
+  @@map("sales_order_lines")
+}
+model ProductionPlan {
+  planLineId  String   @id @map("plan_line_id")
+  planVersion String   @map("plan_version")
+  planStatus  String   @map("plan_status")
+  buildDate   DateTime @map("build_date") @db.Date
+  soId        String   @map("so_id")
+  fgCode      String   @map("fg_code")
+  plannedQty  Decimal  @map("planned_qty") @db.Decimal(14, 3)
+  salesOrder  SalesOrder @relation(fields: [soId], references: [soId])
+  product     Product    @relation(fields: [fgCode], references: [productCode])
+  @@index([planVersion, buildDate])
+  @@index([soId, fgCode, buildDate])
+  @@map("production_plan")
+}
+model ProductionActual {
+  id        Int      @id @default(autoincrement())
+  sourceRow Int      @map("source_row")
+  buildDate DateTime @map("build_date") @db.Date
+  soId      String   @map("so_id")
+  fgCode    String   @map("fg_code")
+  builtQty  Decimal  @map("built_qty") @db.Decimal(14, 3)
+  salesOrder SalesOrder @relation(fields: [soId], references: [soId])
+  product    Product    @relation(fields: [fgCode], references: [productCode])
+  @@index([buildDate])
+  @@index([soId, fgCode, buildDate])
+  @@map("production_actuals")
+}
+model Bom {
+  id        Int     @id @default(autoincrement())
+  fgCode    String  @map("fg_code")
+  rmCode    String  @map("rm_code")
+  qtyPerFg  Decimal @map("qty_per_fg") @db.Decimal(14, 4)
+  bomVersion String @map("bom_version")
+  bomStatus  String @map("bom_status")
+  fg Product @relation("BomFg", fields: [fgCode], references: [productCode])
+  rm Product @relation("BomRm", fields: [rmCode], references: [productCode])
+  @@index([fgCode, bomVersion])
+  @@map("bom")
+}
+model PurchaseOrder {
+  poId       String    @id @map("po_id")
+  vendorId   String    @map("vendor_id")
+  buyerId    String    @map("buyer_id")
+  soId       String?   @map("so_id")
+  createdAt  DateTime  @map("created_at")
+  approvedAt DateTime? @map("approved_at")
+  currency   String
+  status     String
+  vendor     Vendor     @relation(fields: [vendorId], references: [vendorId])
+  buyer      Person     @relation("Buyer", fields: [buyerId], references: [personId])
+  salesOrder SalesOrder? @relation(fields: [soId], references: [soId])
+  lines      PurchaseOrderLine[]
+  @@index([createdAt])
+  @@map("purchase_orders")
+}
+model PurchaseOrderLine {
+  poLineId     String   @id @map("po_line_id")
+  poId         String   @map("po_id")
+  rmCode       String   @map("rm_code")
+  qty          Decimal  @db.Decimal(14, 3)
+  unitPrice    Decimal? @map("unit_price") @db.Decimal(14, 2)
+  promisedDate DateTime @map("promised_date") @db.Date
+  qtyReceived  Decimal  @map("qty_received") @db.Decimal(14, 3)
+  purchaseOrder PurchaseOrder @relation(fields: [poId], references: [poId])
+  product       Product       @relation(fields: [rmCode], references: [productCode])
+  receipts      Receipt[]
+  @@index([poId])
+  @@index([rmCode, promisedDate])
+  @@map("purchase_order_lines")
+}
+model Receipt {
+  receiptId String    @id @map("receipt_id")
+  poLineId  String    @map("po_line_id")
+  gateDate  DateTime? @map("gate_date") @db.Date
+  grnDate   DateTime  @map("grn_date") @db.Date
+  qty       Decimal   @db.Decimal(14, 3)
+  poLine    PurchaseOrderLine @relation(fields: [poLineId], references: [poLineId])
+  qualityChecks QualityCheck[]
+  @@index([poLineId])
+  @@index([grnDate])
+  @@map("receipts")
+}
+model QualityCheck {
+  id          Int      @id @default(autoincrement())
+  receiptId   String   @map("receipt_id")
+  checkedAt   DateTime @map("checked_at")
+  qtyPassed   Decimal  @map("qty_passed") @db.Decimal(14, 3)
+  qtyRejected Decimal  @map("qty_rejected") @db.Decimal(14, 3)
+  checkedBy   String   @map("checked_by")
+  receipt     Receipt  @relation(fields: [receiptId], references: [receiptId])
+  inspector   Person   @relation("Inspector", fields: [checkedBy], references: [personId])
+  @@index([receiptId])
+  @@map("quality_checks")
+}
+model InventorySnapshot {
+  id           Int      @id @default(autoincrement())
+  snapshotDate DateTime @map("snapshot_date") @db.Date
+  rmCode       String   @map("rm_code")
+  soId         String?  @map("so_id")
+  qtyUsable    Decimal  @map("qty_usable") @db.Decimal(14, 3)
+  product      Product     @relation(fields: [rmCode], references: [productCode])
+  salesOrder   SalesOrder? @relation(fields: [soId], references: [soId])
+  @@index([snapshotDate, rmCode, soId])
+  @@map("inventory_snapshots")
+}
+model ValueChainInbox {
+  id          Int      @id @default(autoincrement())
+  sourceRow   Int      @map("source_row")
+  customer    String
+  soId        String   @map("so_id")
+  soDueDate   DateTime @map("so_due_date") @db.Date
+  soValue     Decimal  @map("so_value") @db.Decimal(16, 2)
+  fgCode      String   @map("fg_code")
+  fgName      String   @map("fg_name")
+  buildDate   DateTime @map("build_date") @db.Date
+  plannedQty  Decimal  @map("planned_qty") @db.Decimal(14, 3)
+  valueAtRisk Decimal? @map("value_at_risk") @db.Decimal(16, 2)
+  rmCode      String   @map("rm_code")
+  rmName      String   @map("rm_name")
+  qtyNeeded   Decimal  @map("qty_needed") @db.Decimal(14, 3)
+  qtyUsable   Decimal  @map("qty_usable") @db.Decimal(14, 3)
+  stage       String
+  owner       String
+  daysInStage Int      @map("days_in_stage")
+  rootCause   String   @map("root_cause")
+  severity    String
+  vendor      String?
+  poId        String?  @map("po_id")
+  @@index([stage, owner])
+  @@map("value_chain_inbox")
+}
+model ImportRun {
+  id         Int       @id @default(autoincrement())
+  checksum   String
+  status     String
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  rowCounts  Json?     @map("row_counts")
+  report     Json?
+  issues     DataQualityIssue[]
+  @@map("import_runs")
+}
+model DataQualityIssue {
+  id          Int    @id @default(autoincrement())
+  importRunId Int    @map("import_run_id")
+  checkId     String @map("check_id")
+  title       String
+  count       Int
+  severity    String
+  decision    String
+  importRun   ImportRun @relation(fields: [importRunId], references: [id])
+  @@map("data_quality_issues")
+}

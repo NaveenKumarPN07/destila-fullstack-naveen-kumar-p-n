@@ -1,0 +1,12 @@
+data/
+.env
+.env.local
+node_modules/
+dist/
+coverage/
+*.log
+Destila_FullStack_Takehome*/
+*.zip
+submission/05_ai_transcripts/*
+!submission/05_ai_transcripts/README.txt
+submission/
